@@ -13,7 +13,7 @@ EvaPRMAD(FeatureTable, GroupNames, SampleInCol = TRUE, output = FALSE)
 
 \item{SampleInCol}{\code{TRUE} if samples are in column. \code{FALSE} if samples are in row.}
 
-\item{output}{\code{TRUE} will output the result table in current working directory}
+\item{output}{\code{TRUE} writes \code{PRMAD.csv} in the current working directory.}
 }
 \value{
 This function will return a vector that contains the calculated PRMADs for all features.

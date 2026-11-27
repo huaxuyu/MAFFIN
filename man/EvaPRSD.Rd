@@ -13,7 +13,7 @@ EvaPRSD(FeatureTable, GroupNames, SampleInCol = TRUE, output = FALSE)
 
 \item{SampleInCol}{\code{TRUE} if samples are in column. \code{FALSE} if samples are in row.}
 
-\item{output}{\code{TRUE} will output the result table in current working directory}
+\item{output}{\code{TRUE} writes \code{PRSD.csv} in the current working directory.}
 }
 \value{
 This function will return a vector that contains the calculated PRSDs for all features.
@@ -29,7 +29,7 @@ The first column should be unique feature identifiers.
 An example of \code{FeatureTable} is provided as \code{TestingData} in this package.
 }
 \examples{
-prsd = EvaPRMAD(TestingData, GroupNames=c("HY", "SX", "SW", "YC"))
+prsd = EvaPRSD(TestingData, GroupNames=c("HY", "SX", "SW", "YC"))
 }
 \references{
 Yu, Huaxu, and Tao Huan. "MAFFIN: Metabolomics Sample Normalization

@@ -30,7 +30,9 @@ SumNorm(
 This function will return a list that contains four items if \code{RunEvaluation = TRUE}:
 the normalized feature table, normalization factors, PRMAD of original data,
 and PRMAD of normalized data. The last two items will not be generated if
-\code{RunEvaluation = FALSE}
+\code{RunEvaluation = FALSE}. When a Quality column is present, evaluation
+includes only features labeled \code{high}; other features retain their
+positions in the returned PRMAD vectors with \code{NaN} values.
 }
 \description{
 Sample normalization by total MS signal intensity.

@@ -23,7 +23,9 @@
 #' This function will return a list that contains four items if \code{RunEvaluation = TRUE}:
 #' the normalized feature table, normalization factors, PRMAD of original data,
 #' and PRMAD of normalized data. The last two items will not be generated if
-#' \code{RunEvaluation = FALSE}
+#' \code{RunEvaluation = FALSE}. When a Quality column is present, evaluation
+#' includes only features labeled \code{high}; other features retain their
+#' positions in the returned PRMAD vectors with \code{NaN} values.
 #'
 #' @export
 #'
@@ -41,33 +43,35 @@
 PQNNorm = function(FeatureTable, IntThreshold=0, SampleInCol=TRUE, output=FALSE,
                    OutputNormFactors=FALSE, RunEvaluation=TRUE){
   message("Normalization is running...")
+  if (!is.numeric(IntThreshold) || length(IntThreshold) != 1 ||
+      !is.finite(IntThreshold) || IntThreshold < 0) {
+    stop("IntThreshold must be a finite, non-negative value.")
+  }
 
   # Transpose FeatureTable if samples are in row
-  if (!SampleInCol) {
-    FeatureTable = t(FeatureTable)
-  }
+  FeatureTable = as_feature_table(FeatureTable, SampleInCol)
 
   # Find names of sample groups
   group_seq = tolower(as.character(FeatureTable[1,-1]))
   temp = !(group_seq=="featurequality" | group_seq=="model" | group_seq=="sqc_points")
   group_seq = group_seq[temp]
-  group_unique = unique(group_seq[-1])
 
   # Convert feature intensities to numeric values
   # Remove the first row and column for downstream processing
-  IntTable = FeatureTable[-1,-1]
-  IntTable = IntTable[,temp]
+  IntTable = FeatureTable[-1, -1, drop = FALSE]
+  IntTable = IntTable[, temp, drop = FALSE]
 
   # Test if all cells in IntTable are numeric
-  IntTable = tryCatch(sapply(IntTable, as.numeric),warning=function(w) w)
-  if(is(IntTable,"warning")){
+  IntTable = tryCatch(intensity_matrix(IntTable),warning=function(w) w)
+  if(inherits(IntTable,"warning")){
     print("Non-numeric value is found in feature intensities. Return NA.")
     return(NA)
   }
 
   # Find sample files
   temp = !(grepl("SQC", group_seq,ignore.case = T) | group_seq=="blank" | group_seq=="rt" | group_seq=="qc")
-  sample_table = data.matrix(IntTable[, temp])
+  sample_table = data.matrix(IntTable[, temp, drop = FALSE])
+  if (!ncol(sample_table)) stop("No biological sample columns are available.")
 
   group_seq1 = tolower(as.character(FeatureTable[1,-1]))
   temp = !(grepl("SQC", group_seq1,ignore.case = T) | group_seq1=="blank" | group_seq1=="rt" | group_seq1=="qc" |
@@ -79,16 +83,17 @@ PQNNorm = function(FeatureTable, IntThreshold=0, SampleInCol=TRUE, output=FALSE,
   # Only use high-quality features if labeled
   quality_exist = !is.null(FeatureTable$Quality)
   if (quality_exist) {
-    hq_table = sample_table[FeatureTable$Quality[-1] == "high", ]
+    hq_table = sample_table[FeatureTable$Quality[-1] %in% "high", , drop = FALSE]
   } else{
     hq_table = sample_table
   }
+  if (!nrow(hq_table)) stop("No high-quality features are available for normalization.")
 
 
   # Find the reference file with the most detected features
   f_number = c()
   for (i in 1:ncol(hq_table)) {
-    f_number[i] = sum(hq_table[,i] > 0)
+    f_number[i] = sum(hq_table[,i] > IntThreshold)
   }
 
   # Normalization Main
@@ -104,12 +109,14 @@ PQNNorm = function(FeatureTable, IntThreshold=0, SampleInCol=TRUE, output=FALSE,
       next
     }
     # Use the commonly detected features for normalization
-    fc_seq = as.numeric(hq_table[,i]) / ref_file
-    fc_seq = fc_seq[as.numeric(hq_table[,i]) > IntThreshold & ref_file > IntThreshold]
+    fc_seq = common_fold_changes(as.numeric(hq_table[,i]), ref_file, IntThreshold)
     norm_factor = median(fc_seq)
+    validate_norm_factors(norm_factor, 1)
     f[i] = norm_factor
     FeatureTable[-1,FeatureTable_index[i]] = as.numeric(FeatureTable[-1,FeatureTable_index[i]]) / norm_factor
   }
+
+  names(f) = colnames(sample_table)
 
   if (RunEvaluation) {
     pRMAD_each1 = c()
@@ -118,7 +125,7 @@ PQNNorm = function(FeatureTable, IntThreshold=0, SampleInCol=TRUE, output=FALSE,
     pRSD_each2 = c()
     for (i in 1:(nrow(FeatureTable)-1)) {
       if (quality_exist) {
-        if(FeatureTable$Quality[i+1] == "low"){
+        if(!FeatureTable$Quality[i+1] %in% "high"){
           pRMAD_each1[i] = NaN
           pRMAD_each2[i] = NaN
           pRSD_each1[i] = NaN
@@ -134,13 +141,13 @@ PQNNorm = function(FeatureTable, IntThreshold=0, SampleInCol=TRUE, output=FALSE,
       pRSD_each1[i] = pooled_rsd(d1, group_vector)
       pRSD_each2[i] = pooled_rsd(d2, group_vector)
     }
-    pRMAD1 = round(median(pRMAD_each1[!is.nan(pRMAD_each1)]), digits = 4)
-    pRMAD2 = round(median(pRMAD_each2[!is.nan(pRMAD_each2)]), digits = 4)
+    pRMAD1 = round(median(pRMAD_each1[is.finite(pRMAD_each1)]), digits = 4)
+    pRMAD2 = round(median(pRMAD_each2[is.finite(pRMAD_each2)]), digits = 4)
     message(paste0("The median of PRMAD changed from ",
                    pRMAD1, " to ", pRMAD2, " after normalization."))
 
-    pRSD1 = round(median(pRSD_each1[!is.nan(pRMAD_each1)]), digits = 4)
-    pRSD2 = round(median(pRSD_each2[!is.nan(pRMAD_each2)]), digits = 4)
+    pRSD1 = round(median(pRSD_each1[is.finite(pRSD_each1)]), digits = 4)
+    pRSD2 = round(median(pRSD_each2[is.finite(pRSD_each2)]), digits = 4)
     message(paste0("The median of PRSD changed from ",
                    pRSD1, " to ", pRSD2, " after normalization."))
   }
@@ -160,6 +167,6 @@ PQNNorm = function(FeatureTable, IntThreshold=0, SampleInCol=TRUE, output=FALSE,
     results = list(FeatureTable, f, pRMAD_each1, pRMAD_each2)
     names(results) = c("NormedTable", "NormFactor", "OriPRMAD", "NormedPRMAD")
   }
-  return(results)
   message("Normalization is done.")
+  return(results)
 }

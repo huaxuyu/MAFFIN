@@ -1,5 +1,7 @@
 # MAFFIN
 
+Current release: **1.0.1**. See the [release notes](NEWS.md) for changes.
+
 ## Overview
 
 MAFFIN is an integrated R package for metabolomics sample normalization. MAFFIN main algorithm consists of three modules, **high-quality feature selection, MS signal intensity correction, and maximal density fold change normalization**. This package also implements commonly used normalization methods and normalization evaluation functions.
@@ -8,15 +10,31 @@ MAFFIN is an integrated R package for metabolomics sample normalization. MAFFIN 
 
 ## Installation
 
-**Check if R package "devtools" is installed.**
-```
-# If not, install R package "devtools" first
-install.packages("devtools")
+Install MAFFIN 1.0.1 and its dependencies:
+
+```r
+if (!requireNamespace("remotes", quietly = TRUE)) {
+  install.packages("remotes")
+}
+if (!requireNamespace("BiocManager", quietly = TRUE)) {
+  install.packages("BiocManager")
+}
+BiocManager::install("preprocessCore")
+remotes::install_github("huaxuyu/MAFFIN", ref = "v1.0.1")
+library(MAFFIN)
 ```
 
-**Install MAFFIN**
-```
-devtools::install_github("Waddlessss/MAFFIN")
+If you have downloaded the source package `MAFFIN_1.0.1.tar.gz`, install its
+dependencies first, then install the local file:
+
+```r
+install.packages(c("polynom", "stringr"))
+if (!requireNamespace("BiocManager", quietly = TRUE)) {
+  install.packages("BiocManager")
+}
+BiocManager::install("preprocessCore")
+install.packages("MAFFIN_1.0.1.tar.gz", repos = NULL, type = "source")
+library(MAFFIN)
 ```
 
 ## Usage
@@ -109,8 +127,13 @@ MAFFIN package uses intragroup variation to evaluate the normalization results. 
 prmad = EvaPRMAD(TestingData, GroupNames=c("HY", "SX", "SW", "YC"))
 
 # Calculate pooled RSD for normalization evaluation.
-prsd = EvaPRMAD(TestingData, GroupNames=c("HY", "SX", "SW", "YC"))
+prsd = EvaPRSD(TestingData, GroupNames=c("HY", "SX", "SW", "YC"))
 ```
+
+When a `Quality` column is present, normalization evaluation includes only
+features labeled `high`. Excluded features keep their positions in `OriPRMAD`
+and `NormedPRMAD`, with `NaN` values. The standalone evaluation functions use
+the groups specified in `GroupNames` and return a value for every feature.
 
 ## Citation
 Yu, H., & Huan, T. (**2022**). MAFFIN: Metabolomics Sample Normalization Using Maximal Density Fold Change with High-Quality Metabolic Features and Corrected Signal Intensities. *Bioinformatics*, 38(13): 3429-3437.

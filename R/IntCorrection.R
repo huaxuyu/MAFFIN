@@ -43,23 +43,22 @@ IntCorrection = function(FeatureTable, IntThreshold=0, LR_QC_points=5, QR_QC_poi
 
   # Separate SQC table, sample table from FeatureTable
   # Transpose FeatureTable if samples are in row
-  if (!SampleInCol) {
-    FeatureTable = t(FeatureTable)
-  }
+  FeatureTable = as_feature_table(FeatureTable, SampleInCol)
 
   # Find names of sample groups
   group_seq = tolower(as.character(FeatureTable[1,-1]))
-  temp = !(group_seq=="featurequality")
+  temp = !(group_seq=="featurequality" | group_seq=="model" | group_seq=="sqc_points")
+  intensity_columns = which(c(FALSE, temp))
   group_seq = group_seq[temp]
-  group_unique = unique(group_seq[-1])
+  group_unique = unique(group_seq)
 
   # Convert feature intensities to numeric values
   # Remove the first row and column for downstream processing
-  IntTable = FeatureTable[-1,-1]
-  IntTable = IntTable[,temp]
+  IntTable = FeatureTable[-1, -1, drop = FALSE]
+  IntTable = IntTable[, temp, drop = FALSE]
   # Test if all cells in IntTable are numeric
-  IntTable = tryCatch(sapply(IntTable, as.numeric),warning=function(w) w)
-  if(is(IntTable,"warning")){
+  IntTable = tryCatch(intensity_matrix(IntTable),warning=function(w) w)
+  if(inherits(IntTable,"warning")){
     print("Non-numeric value is found in feature intensities. Return NA.")
     return(NA)
   }
@@ -76,20 +75,26 @@ IntCorrection = function(FeatureTable, IntThreshold=0, LR_QC_points=5, QR_QC_poi
     SQC_table = data.frame(matrix(nrow = nrow(IntTable), ncol = length(SQC_index)))
     colnames(SQC_table) = group_unique[SQC_index]
     for (i in 1:length(SQC_index)) {
-      SQC_table[,i] = apply(data.matrix(IntTable[,group_unique[SQC_index[i]] == group_seq]), 1, mean)
+      SQC_table[,i] = rowMeans(IntTable[,group_unique[SQC_index[i]] == group_seq, drop = FALSE])
     }
     QC_conc = c()
     SQC.list = stringr::str_split(colnames(SQC_table), pattern = "_")
     for (i in 1:ncol(SQC_table)) {
       QC_conc[i] = as.numeric(SQC.list[[i]][2])
     }
+    if (any(!is.finite(QC_conc) | QC_conc <= 0)) {
+      stop("SQC loading amounts must be finite, positive numbers.")
+    }
+    concentration_order = order(QC_conc)
+    QC_conc = QC_conc[concentration_order]
+    SQC_table = SQC_table[, concentration_order, drop = FALSE]
   }
 
   quality_not_exist = is.null(FeatureTable$Quality)
   # If the feature quality is not determined yet
   if(quality_not_exist){
     FeatureTable$Quality = "high"
-    FeatureTable$Quality[1] = "Quality"
+    FeatureTable$Quality[1] = "FeatureQuality"
     # Check the Pearson's correlation of all the features
     for (i in 1:nrow(IntTable)) {
       QC_int = as.numeric(SQC_table[i,])
@@ -98,7 +103,8 @@ IntCorrection = function(FeatureTable, IntThreshold=0, LR_QC_points=5, QR_QC_poi
       selected_QC_conc = QC_conc[valid_int]
       selected_int_points = length(selected_QC_conc)
 
-      if (cor(QC_int, selected_QC_conc) < SQCcor | length(QC_int) < 5){
+      if (length(QC_int) < 5 || sd(QC_int) == 0 ||
+          !isTRUE(cor(QC_int, selected_QC_conc) >= SQCcor)){
         FeatureTable$Quality[i+1] = "low"
       }
     }
@@ -107,16 +113,17 @@ IntCorrection = function(FeatureTable, IntThreshold=0, LR_QC_points=5, QR_QC_poi
   # Calibrate sample and QC intensities
   temp = !(grepl("SQC", group_seq,ignore.case = T) | group_seq=="blank" | group_seq=="rt" |
              group_seq=="featurequality")
-  sample_table = IntTable[,temp]
+  sample_table = IntTable[, temp, drop = FALSE]
   temp_quality = FeatureTable$Quality[-1]
 
   model = rep(NA, nrow(sample_table))
   SQCpoint = rep(NA, nrow(sample_table))
 
   pb <- txtProgressBar(min = 0, max = nrow(sample_table), style = 3)
+  on.exit(close(pb))
 
   for (i in 1:nrow(sample_table)) {
-    if (temp_quality[i] == "high") {
+    if (temp_quality[i] %in% "high") {
       QC_int = as.numeric(SQC_table[i,])
       valid_int = which(QC_int > IntThreshold)
       QC_int = QC_int[valid_int]
@@ -140,7 +147,7 @@ IntCorrection = function(FeatureTable, IntThreshold=0, LR_QC_points=5, QR_QC_poi
           break
         }
       }
-      FeatureTable[i+1, c(FALSE,temp, FALSE)] = calibrated_int
+      FeatureTable[i+1, intensity_columns[temp]] = calibrated_int
       model[i] = model_pool[best_model+1]
       SQCpoint[i] = selected_int_points
       setTxtProgressBar(pb, i)
@@ -149,7 +156,6 @@ IntCorrection = function(FeatureTable, IntThreshold=0, LR_QC_points=5, QR_QC_poi
   }
   FeatureTable$Model = c("Model", model)
   FeatureTable$SQC_points = c("SQC_points", SQCpoint)
-  close(pb)
 
   if (output) {
     write.csv(FeatureTable, "Intensity_correction.csv", row.names = FALSE)

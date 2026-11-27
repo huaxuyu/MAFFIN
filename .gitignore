@@ -2,3 +2,18 @@
 .Rhistory
 .RData
 .Ruserdata
+
+# Local build and check output
+/dist/
+/*.tar.gz
+/*.Rcheck/
+.DS_Store
+
+# Local agent and editor files
+.agents/
+.codex/
+.claude/
+.idea/
+.vscode/
+AGENTS.md
+CLAUDE.md

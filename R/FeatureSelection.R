@@ -41,9 +41,7 @@ FeatureSelection = function(FeatureTable, BlankFilter=2, RtRange=c(0,100),
   message("Selecting high-quality features...")
 
   # Transpose FeatureTable if samples are in row
-  if (!SampleInCol) {
-    FeatureTable = t(FeatureTable)
-  }
+  FeatureTable = as_feature_table(FeatureTable, SampleInCol)
   filter.blank = filter.RT = filter.QC = filter.SQC = TRUE
 
   # Find names of sample groups
@@ -52,11 +50,11 @@ FeatureSelection = function(FeatureTable, BlankFilter=2, RtRange=c(0,100),
 
   # Convert feature intensities to numeric values
   # Remove the first row and column for downstream processing
-  IntTable = FeatureTable[-1,-1]
+  IntTable = FeatureTable[-1, -1, drop = FALSE]
 
   # Test if all cells in IntTable are numeric
-  IntTable = tryCatch(sapply(IntTable, as.numeric),warning=function(w) w)
-  if(is(IntTable,"warning")){
+  IntTable = tryCatch(intensity_matrix(IntTable),warning=function(w) w)
+  if(inherits(IntTable,"warning")){
     print("Non-numeric value is found in feature intensities. Return NA.")
     return(NA)
   }
@@ -78,7 +76,7 @@ FeatureSelection = function(FeatureTable, BlankFilter=2, RtRange=c(0,100),
     filter.blank = FALSE
     message("Blank data are not detected.")
   } else {
-    blank_v = rowMeans(data.matrix(IntTable[, temp]))
+    blank_v = rowMeans(data.matrix(IntTable[, temp, drop = FALSE]))
   }
 
   # Find the column of retention times
@@ -88,7 +86,7 @@ FeatureSelection = function(FeatureTable, BlankFilter=2, RtRange=c(0,100),
     filter.RT = FALSE
     message("Retention time data are not detected.")
   } else {
-    RT_v = data.matrix(IntTable[, temp])
+    RT_v = data.matrix(IntTable[, temp, drop = FALSE])
   }
 
   # Calculate the relative standard deviation from normal QC samples
@@ -126,14 +124,14 @@ FeatureSelection = function(FeatureTable, BlankFilter=2, RtRange=c(0,100),
       QC_conc[i] = as.numeric(SQC.list[[i]][2])
     }
     for (i in 1:length(SQC_index)) {
-      SQC_table[,i] = rowMeans(data.frame(IntTable[,group_seq == group_unique[SQC_index[i]]]))
+      SQC_table[,i] = rowMeans(IntTable[,group_seq == group_unique[SQC_index[i]], drop = FALSE])
 
     }
   }
 
   # Calculate the average intensity from real samples
   temp = group_seq=="qc" | grepl("SQC", group_seq,ignore.case = T) | group_seq=="blank" | group_seq=="rt"
-  sample_v = rowMeans(data.matrix(IntTable[, !temp]))
+  sample_v = rowMeans(data.matrix(IntTable[, !temp, drop = FALSE]))
 
   # Remove the features in blank
   if (filter.blank) {
@@ -161,7 +159,7 @@ FeatureSelection = function(FeatureTable, BlankFilter=2, RtRange=c(0,100),
       selected_int_points = length(selected_QC_conc)
 
       if(selected_int_points > 3){
-        if (cor(QC_int, selected_QC_conc) > SQCcor) {
+        if (sd(QC_int) > 0 && isTRUE(cor(QC_int, selected_QC_conc) > SQCcor)) {
           derep_table[i,5] = TRUE
         } else {
           derep_table[i,5] = FALSE
